@@ -18,6 +18,8 @@ import matplotlib.pyplot as plt
 from scipy import stats
 import sklearn
 from sklearn.metrics import roc_curve, log_loss, f1_score, auc, roc_auc_score, balanced_accuracy_score, accuracy_score
+import seaborn as sns
+
 
 def get_params(data, var, num_cols, cat_cols):
 
@@ -434,30 +436,110 @@ def transform_with_woe_from_file(df, woe_file_path, num_features, cat_features):
     woe_dict = joblib.load(woe_file_path)
     return transform_with_woe(df, woe_dict, num_features, cat_features)
 
-def plot_roc_auc(x,y, y_train, X_train_new, log_fit):
+# def plot_roc_auc(x,y, y_train, X_train_new, log_fit):
 
-    fpr_train, tpr_train, thr_train=roc_curve(y_train, log_fit.predict_proba(X_train_new)[:,1:])
+#     fpr_train, tpr_train, thr_train=roc_curve(y_train, log_fit.predict_proba(X_train_new)[:,1:])
+#     auc_train = auc(fpr_train, tpr_train)
+
+#     fpr_oot, tpr_oot, thr_oot=roc_curve(x, log_fit.predict_proba(y)[:,1:])
+#     auc_oot = auc(fpr_oot, tpr_oot)
+
+#     lw=2
+
+#     f,ax =plt.subplots(1,1, figsize=(10,7))
+
+#     ax.plot(fpr_train, tpr_train, color="darkorange", lw=lw, label='ROC TRAIN (area = %0.2f)' %auc_train)
+
+#     ax.plot(fpr_oot,tpr_oot, color="darkred", lw=lw, label='ROC OOT (area = %0.2f)' %auc_oot)
+
+#     ax.plot([0,1], [0,1], color='navy', lw=lw, linestyle='--')
+#     ax.set_xlim([0.0,1.0])
+#     ax.set_ylim([0.0,1.05])
+
+#     ax.set_xlabel('False Positive Rate')
+#     ax.set_ylabel('True Positive Rate')
+#     #ax.set_title('ROC:TALIC-ECM: '+str(version))
+
+#     ax.legend(loc="lower right")
+
+#     plt.show()
+
+def plot_roc_auc(y_train, X_train, y_oot, X_oot, model, title="ROC Curve Comparison"):
+    """
+    Plots ROC-AUC curves for Train and OOT datasets with a modern, visually appealing style.
+    """
+    # Calculate ROC for train
+    fpr_train, tpr_train, _ = roc_curve(y_train, model.predict_proba(X_train)[:, 1])
     auc_train = auc(fpr_train, tpr_train)
 
-    fpr_oot, tpr_oot, thr_oot=roc_curve(x, log_fit.predict_proba(y)[:,1:])
+    # Calculate ROC for OOT
+    fpr_oot, tpr_oot, _ = roc_curve(y_oot, model.predict_proba(X_oot)[:, 1])
     auc_oot = auc(fpr_oot, tpr_oot)
 
-    lw=2
+    # 🎨 Set theme: light background + subtle grid
+    sns.set_theme(style="whitegrid", context="talk")
+    plt.figure(figsize=(10, 7), facecolor="#f7f7f7")  # light background
 
-    f,ax =plt.subplots(1,1, figsize=(10,7))
+    # Train curve
+    plt.plot(
+        fpr_train, tpr_train,
+        color="#2E86AB", lw=3,
+        label=f"Train ROC (AUC = {auc_train:.3f})"
+    )
 
-    ax.plot(fpr_train, tpr_train, color="darkorange", lw=lw, label='ROC TRAIN (area = %0.2f)' %auc_train)
+    # OOT curve
+    plt.plot(
+        fpr_oot, tpr_oot,
+        color="#D72638", lw=3, linestyle="--",
+        label=f"OOT ROC (AUC = {auc_oot:.3f})"
+    )
 
-    ax.plot(fpr_oot,tpr_oot, color="darkred", lw=lw, label='ROC OOT (area = %0.2f)' %auc_oot)
+    # Random baseline
+    plt.plot([0, 1], [0, 1],
+             color="gray", lw=2,
+             linestyle=":", label="Random Guess")
 
-    ax.plot([0,1], [0,1], color='navy', lw=lw, linestyle='--')
-    ax.set_xlim([0.0,1.0])
-    ax.set_ylim([0.0,1.05])
+    # Labels & Title
+    plt.title(title, fontsize=18, fontweight="bold", color="#333333")
+    plt.xlabel("False Positive Rate", fontsize=14, color="#333333")
+    plt.ylabel("True Positive Rate", fontsize=14, color="#333333")
 
-    ax.set_xlabel('False Positive Rate')
-    ax.set_ylabel('True Positive Rate')
-    #ax.set_title('ROC:TALIC-ECM: '+str(version))
+    # Grid & Style
+    plt.grid(True, linestyle="--", alpha=0.6)
+    plt.xlim([0.0, 1.0])
+    plt.ylim([0.0, 1.05])
 
-    ax.legend(loc="lower right")
+    # Legend with nice box
+    plt.legend(
+        loc="lower right",
+        fontsize=12,
+        frameon=True,
+        fancybox=True,
+        shadow=True,
+        facecolor="white"
+    )
 
+    sns.despine(trim=True)  # clean borders
     plt.show()
+
+def classify_risk(df, bucket_col="bucket"):
+    """
+    Classify rows in a DataFrame based on the bucket column.
+    
+    Args:
+        df (pd.DataFrame): Input dataframe containing a bucket column.
+        bucket_col (str): Name of the bucket column. Default is 'bucket'.
+    
+    Returns:
+        pd.DataFrame: DataFrame with an added 'Risk' column.
+    """
+    def risk_label(bucket):
+        if bucket >= 21:
+            return "High Risk"
+        elif 6 <= bucket <= 20:
+            return "Medium Risk"
+        else:  # bucket <= 5
+            return "Low Risk"
+
+    df["Risk"] = df[bucket_col].apply(risk_label)
+    return df
