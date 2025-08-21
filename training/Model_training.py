@@ -66,6 +66,7 @@ def ks_base_normal_wamt(y,y_proba_list,polnum_list=[],amt_var_data=[],amt_var_na
     grouped = data.groupby('bucket',as_index = False)
 
     kstable = pd.DataFrame()
+
     kstable['min_prob'] = grouped.min()['prob']
 
     kstable['max prob'] = grouped.max()['prob']
@@ -79,6 +80,10 @@ def ks_base_normal_wamt(y,y_proba_list,polnum_list=[],amt_var_data=[],amt_var_na
     kstable[target_amt] = grouped.sum()[target_amt]
 
     kstable = kstable.sort_values(by="min_prob", ascending=False).reset_index(drop = True)
+
+    n = len(kstable)
+
+    kstable['Decile'] = list(range(n, 0, -1))
 
     kstable['total_obs'] =kstable['events'] +kstable['nonevents']
 
@@ -151,6 +156,7 @@ def ks_base_normal_wamt(y,y_proba_list,polnum_list=[],amt_var_data=[],amt_var_na
     print(" \n KS is " + str(ks)+"%"+ " at decile " + str((kstable.index[kstable['KS']==max(kstable['KS'])][0])))
 
     return data, kstable
+
 def cumulative_bucketing(data_train_or_oot, Target, claims_or_voids):
 
     data = data_train_or_oot.copy()
@@ -311,6 +317,10 @@ def ks_base_val_wamt (y,y_proba_list, model_data=None, polnum_list=[],amt_var_da
 
     kstable = kstable.sort_values(by="min_prob", ascending=False).reset_index(drop = True)
 
+    n = len(kstable)
+    
+    kstable['Decile'] = list(range(n, 0, -1))
+
     kstable['total_obs'] = kstable['events'] +kstable['nonevents']
 
     kstable['event_rate'] = list(map(lambda x,y: x/(x+y), kstable['events'], kstable['nonevents']))
@@ -464,63 +474,34 @@ def transform_with_woe_from_file(df, woe_file_path, num_features, cat_features):
 
 #     plt.show()
 
-def plot_roc_auc(y_train, X_train, y_oot, X_oot, model, title="ROC Curve Comparison"):
-    """
-    Plots ROC-AUC curves for Train and OOT datasets with a modern, visually appealing style.
-    """
-    # Calculate ROC for train
-    fpr_train, tpr_train, _ = roc_curve(y_train, model.predict_proba(X_train)[:, 1])
+def plot_roc_auc(x, y, y_train, X_train_new, log_fit):
+    # --- SAME CALCULATION AS YOUR FIRST FUNCTION ---
+    fpr_train, tpr_train, thr_train = roc_curve(y_train, log_fit.predict_proba(X_train_new)[:, 1:])
     auc_train = auc(fpr_train, tpr_train)
 
-    # Calculate ROC for OOT
-    fpr_oot, tpr_oot, _ = roc_curve(y_oot, model.predict_proba(X_oot)[:, 1])
+    fpr_oot, tpr_oot, thr_oot = roc_curve(x, log_fit.predict_proba(y)[:, 1:])
     auc_oot = auc(fpr_oot, tpr_oot)
 
-    # 🎨 Set theme: light background + subtle grid
     sns.set_theme(style="whitegrid", context="talk")
-    plt.figure(figsize=(10, 7), facecolor="#f7f7f7")  # light background
 
-    # Train curve
-    plt.plot(
-        fpr_train, tpr_train,
-        color="#2E86AB", lw=3,
-        label=f"Train ROC (AUC = {auc_train:.3f})"
-    )
+    plt.figure(figsize=(10, 7), facecolor="#f7f7f7")
+    plt.plot(fpr_train, tpr_train, linewidth=3, label=f"Train ROC (AUC = {auc_train:.3f})")
+    plt.plot(fpr_oot, tpr_oot, linewidth=3, linestyle="--", label=f"OOT ROC (AUC = {auc_oot:.3f})")
+    plt.plot([0, 1], [0, 1], linewidth=2, linestyle=":", label="Random Guess")
 
-    # OOT curve
-    plt.plot(
-        fpr_oot, tpr_oot,
-        color="#D72638", lw=3, linestyle="--",
-        label=f"OOT ROC (AUC = {auc_oot:.3f})"
-    )
-
-    # Random baseline
-    plt.plot([0, 1], [0, 1],
-             color="gray", lw=2,
-             linestyle=":", label="Random Guess")
-
-    # Labels & Title
-    plt.title(title, fontsize=18, fontweight="bold", color="#333333")
-    plt.xlabel("False Positive Rate", fontsize=14, color="#333333")
-    plt.ylabel("True Positive Rate", fontsize=14, color="#333333")
-
-    # Grid & Style
-    plt.grid(True, linestyle="--", alpha=0.6)
     plt.xlim([0.0, 1.0])
     plt.ylim([0.0, 1.05])
+    plt.xlabel('False Positive Rate')
+    plt.ylabel('True Positive Rate')
+    plt.title('ROC Curve Comparison', fontsize=18, fontweight='bold')
 
-    # Legend with nice box
-    plt.legend(
-        loc="lower right",
-        fontsize=12,
-        frameon=True,
-        fancybox=True,
-        shadow=True,
-        facecolor="white"
-    )
+    plt.grid(True, linestyle='--', alpha=0.6)
+    plt.legend(loc="lower right", frameon=True, fancybox=True, shadow=True, facecolor="white")
 
-    sns.despine(trim=True)  # clean borders
+    sns.despine(trim=True)
+    plt.tight_layout()
     plt.show()
+
 
 def classify_risk(df, bucket_col="bucket"):
     """
@@ -543,3 +524,7 @@ def classify_risk(df, bucket_col="bucket"):
 
     df["Risk"] = df[bucket_col].apply(risk_label)
     return df
+
+def assign_bucket(prob, tr_ksn):
+    possible_buckets = tr_ksn[tr_ksn['min_prob']<=prob]["Decile"]
+    return possible_buckets.max() if not possible_buckets.empty else 100
