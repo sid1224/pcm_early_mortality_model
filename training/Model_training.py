@@ -11,10 +11,15 @@ import pandas as pd
 from dateutil import relativedelta
 from datetime import datetime
 import numpy as np
+import joblib
+import os
 import optbinning
 from optbinning import OptimalBinning, BinningProcess
 import matplotlib
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.collections import LineCollection
 from scipy import stats
 import sklearn
 from sklearn.metrics import roc_curve, log_loss, f1_score, auc, roc_auc_score, balanced_accuracy_score, accuracy_score
@@ -474,32 +479,89 @@ def transform_with_woe_from_file(df, woe_file_path, num_features, cat_features):
 
 #     plt.show()
 
-def plot_roc_auc(x, y, y_train, X_train_new, log_fit):
-    # --- SAME CALCULATION AS YOUR FIRST FUNCTION ---
-    fpr_train, tpr_train, thr_train = roc_curve(y_train, log_fit.predict_proba(X_train_new)[:, 1:])
+# def plot_roc_auc(x, y, y_train, X_train_new, log_fit):
+#     # --- SAME CALCULATION AS YOUR FIRST FUNCTION ---
+#     fpr_train, tpr_train, thr_train = roc_curve(y_train, log_fit.predict_proba(X_train_new)[:, 1:])
+#     auc_train = auc(fpr_train, tpr_train)
+
+#     fpr_oot, tpr_oot, thr_oot = roc_curve(x, log_fit.predict_proba(y)[:, 1:])
+#     auc_oot = auc(fpr_oot, tpr_oot)
+
+#     sns.set_theme(style="whitegrid", context="talk")
+
+#     plt.figure(figsize=(10, 7), facecolor="#f7f7f7")
+#     plt.plot(fpr_train, tpr_train, linewidth=3, label=f"Train ROC (AUC = {auc_train:.3f})")
+#     plt.plot(fpr_oot, tpr_oot, linewidth=3, linestyle="--", label=f"OOT ROC (AUC = {auc_oot:.3f})")
+#     plt.plot([0, 1], [0, 1], linewidth=2, linestyle=":", label="Random Guess")
+
+#     plt.xlim([0.0, 1.0])
+#     plt.ylim([0.0, 1.05])
+#     plt.xlabel('False Positive Rate')
+#     plt.ylabel('True Positive Rate')
+#     plt.title('ROC Curve Comparison', fontsize=18, fontweight='bold')
+
+#     plt.grid(True, linestyle='--', alpha=0.6)
+#     plt.legend(loc="lower right", frameon=True, fancybox=True, shadow=True, facecolor="white")
+
+#     sns.despine(trim=True)
+#     plt.tight_layout()
+#     plt.show()
+
+def plot_roc_auc(x, y, y_train, X_train_new, log_fit, output_folder, filename="roc_curve_train_test.png"):
+    # Compute ROC curve and AUC for train
+    fpr_train, tpr_train, _ = roc_curve(y_train, log_fit.predict_proba(X_train_new)[:, 1])
     auc_train = auc(fpr_train, tpr_train)
-
-    fpr_oot, tpr_oot, thr_oot = roc_curve(x, log_fit.predict_proba(y)[:, 1:])
+ 
+    # Compute ROC curve and AUC for OOT
+    fpr_oot, tpr_oot, _ = roc_curve(x, log_fit.predict_proba(y)[:, 1])
     auc_oot = auc(fpr_oot, tpr_oot)
-
-    sns.set_theme(style="whitegrid", context="talk")
-
-    plt.figure(figsize=(10, 7), facecolor="#f7f7f7")
-    plt.plot(fpr_train, tpr_train, linewidth=3, label=f"Train ROC (AUC = {auc_train:.3f})")
-    plt.plot(fpr_oot, tpr_oot, linewidth=3, linestyle="--", label=f"OOT ROC (AUC = {auc_oot:.3f})")
-    plt.plot([0, 1], [0, 1], linewidth=2, linestyle=":", label="Random Guess")
-
-    plt.xlim([0.0, 1.0])
-    plt.ylim([0.0, 1.05])
-    plt.xlabel('False Positive Rate')
-    plt.ylabel('True Positive Rate')
-    plt.title('ROC Curve Comparison', fontsize=18, fontweight='bold')
-
-    plt.grid(True, linestyle='--', alpha=0.6)
-    plt.legend(loc="lower right", frameon=True, fancybox=True, shadow=True, facecolor="white")
-
-    sns.despine(trim=True)
-    plt.tight_layout()
+ 
+    # Define gradients
+    insta_cmap = LinearSegmentedColormap.from_list(
+        "insta_grad", ["#feda75", "#fa7e1e", "#d62976", "#962fbf", "#4f5bd5"])  # Instagram colours
+    teal_cmap = LinearSegmentedColormap.from_list(
+        "teal_grad", ["#a7ffeb", "#26c6da", "#009688", "#004d40"])  # teal/blue gradient
+ 
+    fig, ax = plt.subplots(figsize=(10, 7))
+ 
+    def plot_gradient(fpr, tpr, cmap, lw=2):
+        """Draw ROC as gradient line using LineCollection."""
+        points = np.array([fpr, tpr]).T.reshape(-1, 1, 2)
+        segments = np.concatenate([points[:-1], points[1:]], axis=1)
+        lc = LineCollection(
+            segments, cmap=cmap, norm=plt.Normalize(0, 1),
+            linewidth=lw, alpha=1.0, capstyle='round'
+        )
+        lc.set_array(np.linspace(0, 1, len(segments)))
+        ax.add_collection(lc)
+ 
+    # --- Train ROC (Instagram gradient)
+    plot_gradient(fpr_train, tpr_train, insta_cmap, lw=1.3)
+ 
+    # --- OOT ROC (teal gradient)
+    plot_gradient(fpr_oot, tpr_oot, teal_cmap, lw=1.3)
+ 
+    # --- Diagonal baseline
+    ax.plot([0, 1], [0, 1], linestyle='--', lw=1.2, color='gray', alpha=0.7)
+ 
+    # Formatting
+    ax.set_xlim([0.0, 1.0])
+    ax.set_ylim([0.0, 1.05])
+    ax.set_xlabel('False Positive Rate', fontsize=12)
+    ax.set_ylabel('True Positive Rate', fontsize=12)
+    ax.set_title('ROC Curve for Early Claim Mortality Model', fontsize=14, fontweight='bold')
+    ax.grid(alpha=0.3, linestyle="--")
+ 
+    # Legend (solid pink + teal)
+    proxy_train = Line2D([0], [0], color="#d62976", lw=2)
+    proxy_oot   = Line2D([0], [0], color="#009688", lw=2)
+    ax.legend([proxy_train, proxy_oot],
+              [f"Train ROC (AUC = {auc_train:.2f})", f"OOT ROC (AUC = {auc_oot:.2f})"],
+              loc="lower right", fontsize=11)
+    
+    save_path = os.path.join(output_folder, filename)
+    plt.savefig(save_path, bbox_inches="tight", dpi=300)
+ 
     plt.show()
 
 
@@ -528,3 +590,86 @@ def classify_risk(df, bucket_col="bucket"):
 def assign_bucket(prob, tr_ksn):
     possible_buckets = tr_ksn[tr_ksn['min_prob']<=prob]["Decile"]
     return possible_buckets.max() if not possible_buckets.empty else 100
+
+def plot_ks_train_test(train_kstable, test_kstable, output_folder, filename="ks_curve_train_test.png", 
+                       title="KS Curve: Train vs Test", show=True):
+    """
+    KS curve plots for Train and Test datasets, side by side.
+    Returns max KS and decile for both datasets.
+    """
+    def prepare_ksdata(kstable):
+        ksdata = kstable.copy().reset_index(drop=True)
+        # Sort by decile in descending order (start from highest decile 10)
+        ksdata = ksdata.sort_values('Decile', ascending=False).reset_index(drop=True)
+        return ksdata
+    # Prepare train and test data
+    train_data = prepare_ksdata(train_kstable)
+    test_data = prepare_ksdata(test_kstable)
+    # Compute KS stats
+    train_data["ks_diff"] = abs(train_data["%cum_event"] - train_data["%cum_nonevent"])
+    test_data["ks_diff"] = abs(test_data["%cum_event"] - test_data["%cum_nonevent"])
+    # Find max KS
+    train_max_ks = train_data["ks_diff"].max()
+    test_max_ks = test_data["ks_diff"].max()
+    # Find the decile where max KS occurs
+    train_max_idx = train_data["ks_diff"].idxmax()
+    test_max_idx = test_data["ks_diff"].idxmax()
+    train_max_decile = train_data.iloc[train_max_idx]["Decile"]
+    test_max_decile = test_data.iloc[test_max_idx]["Decile"]
+    # Create proper x-axis values using decile numbers
+    train_x_vals = train_data["Decile"].values
+    test_x_vals = test_data["Decile"].values
+    # Plot side-by-side
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
+    # ---- Train Plot ----
+    ax = axes[0]
+    ax.plot(train_x_vals, train_data["%cum_event"], label="% Cum Event", 
+            color="teal", linewidth=2, marker='o')
+    ax.plot(train_x_vals, train_data["%cum_nonevent"], label="% Cum Non-Event", 
+            color="skyblue", linewidth=2, marker='s')
+    ax.plot(train_x_vals, train_data["ks_diff"], label="KS Distance", 
+            color="darkblue", linewidth=2, linestyle="--")
+    # Highlight max KS train
+    ax.axvline(train_max_decile, color="darkblue", linestyle=":", linewidth=1.5)
+    ax.text(train_max_decile, train_max_ks + 0.02, f"KS={train_max_ks:.3f}\nDecile {int(train_max_decile)}", 
+            color="darkblue", ha="center", va="bottom", fontsize=10)
+    ax.set_title("Train KS Curve", fontsize=13)
+    ax.set_xlabel("Deciles", fontsize=12)
+    ax.set_ylabel("Cumulative %", fontsize=12)
+    ax.set_xlim(max(train_x_vals), 1)  # Reverse x-axis to start from decile 10
+    ax.set_ylim(0, 1.05)
+    ax.set_xticks(train_x_vals)
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+    # ---- Test Plot ----
+    ax = axes[1]
+    ax.plot(test_x_vals, test_data["%cum_event"], label="% Cum Event", 
+            color="pink", linewidth=2, marker='o')
+    ax.plot(test_x_vals, test_data["%cum_nonevent"], label="% Cum Non-Event", 
+            color="maroon", linewidth=2, marker='s')
+    ax.plot(test_x_vals, test_data["ks_diff"], label="KS Distance", 
+            color="orange", linewidth=2, linestyle="--")
+    # Highlight max KS test
+    ax.axvline(test_max_decile, color="orange", linestyle=":", linewidth=1.5)
+    ax.text(test_max_decile, test_max_ks + 0.02, f"KS={test_max_ks:.3f}\nDecile {int(test_max_decile)}", 
+            color="orange", ha="center", va="bottom", fontsize=10)
+    ax.set_title("Test KS Curve", fontsize=13)
+    ax.set_xlabel("Deciles", fontsize=12)
+    ax.set_xlim(max(test_x_vals), 1)  # Reverse x-axis to start from decile 10
+    ax.set_ylim(0, 1.05)
+    ax.set_xticks(test_x_vals)
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+    # Main Title
+    fig.suptitle(title, fontsize=15, y=1.02)
+    plt.tight_layout()
+    # Save
+    save_path = os.path.join(output_folder, filename)
+    plt.savefig(save_path, bbox_inches="tight", dpi=300)
+    print(f"KS curve saved: {save_path}")
+    print(f"Train: Max KS = {train_max_ks:.3f} at decile {int(train_max_decile)}")
+    print(f"Test:  Max KS = {test_max_ks:.3f} at decile {int(test_max_decile)}")
+    if show:
+        plt.show()
+    plt.close()
+    return train_max_ks, train_max_decile, test_max_ks, test_max_decile
